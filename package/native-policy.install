@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT
+post_install() {
+  systemd-tmpfiles --create enzimos-updates.conf
+}
+post_upgrade() {
+  systemd-tmpfiles --create enzimos-updates.conf
+}

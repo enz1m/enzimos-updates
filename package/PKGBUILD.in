@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# Update client launcher and units; binaries come from enzimos-rust-updates.
+pkgname=enzimos-update-client
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Native verified enzimOS update delivery and guarded transactions'
+arch=('any')
+license=('MIT')
+depends=('enzimos-rust-updates=0.2.0-1' 'enzimos-native-policy' 'enzimos-system-backend' 'glibc' 'gcc-libs' 'openssl' 'libarchive' 'zstd' 'systemd' 'pacman' 'gnupg' 'networkmanager' 'btrfs-progs' 'restic')
+source=('policy.tar' 'LICENSE')
+sha256sums=('@POLICY_SHA256@' '@LICENSE_SHA256@')
+install=native-policy.install
+package() {
+  cp -r --preserve=mode,timestamps --no-preserve=ownership "$srcdir/policy/." "$pkgdir/"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

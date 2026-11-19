@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+# Install only on the release server after provisioning the public tree.
+[Unit]
+Description=Read-only enzimOS update repository
+After=network.target
+[Service]
+Type=simple
+DynamicUser=yes
+ExecStart=/usr/bin/enzimos-updates serve --repository /srv/enzimos-updates --port 8080
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+ReadOnlyPaths=/srv/enzimos-updates
+UMask=0077
+[Install]
+WantedBy=multi-user.target

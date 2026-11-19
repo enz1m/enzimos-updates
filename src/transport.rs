@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: MIT
+use async_trait::async_trait;
+use enzimos_platform::{Error, Result, require};
+use futures_util::StreamExt;
+use percent_encoding::percent_decode_str;
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
+use tough::{Transport, TransportError, TransportErrorKind, TransportStream};
+use url::Url;
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct Origin {
+    scheme: String,
+    host: String,
+    port: u16,
+}
+/// Preserve python-tuf's published layout while Tough prepends the digest to
+/// the entire logical name. Metadata and its signed hashes remain unchanged.
+pub fn repository_target_path(relative: &str) -> Result<String> {
+    let (first, rest) = relative.split_once('/').unwrap_or((relative, ""));
+    let (digest, name) = first
+        .split_once('.')
+        .ok_or_else(|| Error("consistent target digest required".into()))?;
+    require(
+        digest.len() == 64
+            && digest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && !name.is_empty(),
+        "consistent target digest required",
+    )?;
+    let logical = if rest.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name}/{rest}")
+    };
+    require(
+        logical.split('/').all(|s| !matches!(s, "" | "." | ".."))
+            && !logical.contains(['\\', '\0']),
+        "canonical target path required",
+    )?;
+    let path = std::path::Path::new(&logical);
+    let file = path
+        .file_name()
+        .and_then(|p| p.to_str())
+        .ok_or_else(|| Error("target filename".into()))?;
+    let parent = path.parent().and_then(|p| p.to_str()).unwrap_or("");
+    Ok(if parent.is_empty() {
+        format!("{digest}.{file}")
+    } else {
+        format!("{parent}/{digest}.{file}")
+    })
+}
+pub fn origin(raw: &str, lab: bool) -> Result<Origin> {
+    // URL parsers normalize dot segments. Check the supplied text first so an
+    // ambiguous enrollment URL is refused instead of silently canonicalized.
+    let rest = raw
+        .split_once("://")
+        .ok_or_else(|| Error("invalid update URL".into()))?
+        .1;
+    let path = rest.find('/').map_or("", |i| &rest[i..]);
+    let decoded = percent_decode_str(path)
+        .decode_utf8()
+        .map_err(|_| Error("invalid update URL encoding".into()))?;
+    require(
+        !decoded.contains('\\')
+            && !decoded.chars().any(char::is_control)
+            && decoded.split('/').all(|s| !matches!(s, "." | "..")),
+        "noncanonical update URL",
+    )?;
+    let url = Url::parse(raw).map_err(|_| Error("invalid update URL".into()))?;
+    require(
+        url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none(),
+        "invalid update URL",
+    )?;
+    let host = url
+        .host()
+        .ok_or_else(|| Error("invalid update URL host".into()))?;
+    let loopback = matches!(host,url::Host::Ipv4(ip) if ip==std::net::Ipv4Addr::LOCALHOST || ip==std::net::Ipv4Addr::new(10,0,2,2))
+        || matches!(host,url::Host::Ipv6(ip) if ip==std::net::Ipv6Addr::LOCALHOST);
+    require(
+        url.scheme() == "https" || lab && url.scheme() == "http" && loopback,
+        "HTTPS required; lab HTTP only on loopback/QEMU host",
+    )?;
+    Ok(Origin {
+        scheme: url.scheme().into(),
+        host: host.to_string(),
+        port: url
+            .port_or_known_default()
+            .ok_or_else(|| Error("invalid update URL port".into()))?,
+    })
+}
+#[derive(Clone, Debug)]
+pub struct Fetcher {
+    client: reqwest::Client,
+    allowed: BTreeSet<Origin>,
+    metadata_prefix: String,
+    targets_prefix: String,
+    lab: bool,
+    budget: Duration,
+}
+impl Fetcher {
+    pub fn new(urls: &[&str], lab: bool, budget: Duration) -> Result<Self> {
+        let allowed = urls
+            .iter()
+            .map(|u| origin(u, lab))
+            .collect::<Result<BTreeSet<_>>>()?;
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(20))
+            .read_timeout(Duration::from_secs(20))
+            .user_agent("enzimOS-updates/2")
+            .build()
+            .map_err(|_| Error("TLS transport unavailable".into()))?;
+        let metadata_prefix = Url::parse(
+            urls.first()
+                .ok_or_else(|| Error("metadata origin required".into()))?,
+        )
+        .map_err(|_| Error("invalid metadata origin".into()))?
+        .path()
+        .trim_end_matches('/')
+        .to_owned()
+            + "/";
+        let targets_prefix = Url::parse(
+            urls.get(1)
+                .ok_or_else(|| Error("target origin required".into()))?,
+        )
+        .map_err(|_| Error("invalid target origin".into()))?
+        .path()
+        .trim_end_matches('/')
+        .to_owned()
+            + "/";
+        Ok(Self {
+            client,
+            allowed,
+            metadata_prefix,
+            targets_prefix,
+            lab,
+            budget,
+        })
+    }
+}
+#[async_trait]
+impl Transport for Fetcher {
+    async fn fetch(&self, mut url: Url) -> std::result::Result<TransportStream, TransportError> {
+        let failure = || TransportError::new(TransportErrorKind::Other, "configured update origin");
+        let requested = origin(url.as_str(), self.lab).map_err(|_| failure())?;
+        if !self.allowed.contains(&requested) {
+            return Err(failure());
+        }
+        // The budget covers one metadata file or one target, not the whole refresh:
+        // a large cohort on a slow link completes target by target across attempts.
+        let deadline = Instant::now() + self.budget;
+        if let Some(relative) = url.path().strip_prefix(&self.targets_prefix) {
+            let path = repository_target_path(relative).map_err(|_| failure())?;
+            url.set_path(&(self.targets_prefix.clone() + &path));
+        }
+        let response = tokio::time::timeout(
+            deadline
+                .saturating_duration_since(Instant::now())
+                .min(Duration::from_secs(20)),
+            self.client.get(url.clone()).send(),
+        )
+        .await
+        .map_err(|_| failure())?
+        .map_err(|_| failure())?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Err(TransportError::new(
+                TransportErrorKind::FileNotFound,
+                "configured update origin",
+            ));
+        }
+        if !response.status().is_success() || response.url() != &url {
+            return Err(failure());
+        }
+        if url.path().starts_with(&self.metadata_prefix) {
+            let mut stream = response.bytes_stream();
+            let mut body = Vec::new();
+            while let Some(chunk) = tokio::time::timeout(
+                deadline
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_secs(20)),
+                stream.next(),
+            )
+            .await
+            .map_err(|_| failure())?
+            {
+                let chunk = chunk.map_err(|_| failure())?;
+                if body.len().saturating_add(chunk.len()) > 5 * 1024 * 1024 {
+                    return Err(failure());
+                }
+                body.extend_from_slice(&chunk);
+            }
+            let md =
+                enzimos_platform::json::decode(&body, 5 * 1024 * 1024).map_err(|_| failure())?;
+            if md["signed"]["_type"] == "root" {
+                for role in ["root", "targets"] {
+                    if !md["signed"]["roles"][role]["threshold"]
+                        .as_u64()
+                        .is_some_and(|n| n >= 2)
+                    {
+                        return Err(failure());
+                    }
+                }
+            }
+            return Ok(Box::pin(futures_util::stream::once(std::future::ready(
+                Ok(body.into()),
+            ))));
+        }
+        // Each read is bounded by both the inactivity timeout and this target's
+        // deadline, including a server which stalls immediately before expiry.
+        let stream =
+            futures_util::stream::unfold(response.bytes_stream(), move |mut stream| async move {
+                if Instant::now() >= deadline {
+                    return Some((
+                        Err(TransportError::new(
+                            TransportErrorKind::Other,
+                            "update time budget",
+                        )),
+                        stream,
+                    ));
+                }
+                match tokio::time::timeout(
+                    deadline
+                        .saturating_duration_since(Instant::now())
+                        .min(Duration::from_secs(20)),
+                    stream.next(),
+                )
+                .await
+                {
+                    Ok(Some(Ok(bytes))) => Some((Ok(bytes), stream)),
+                    Ok(None) => None,
+                    _ => Some((
+                        Err(TransportError::new(
+                            TransportErrorKind::Other,
+                            "update stream unavailable",
+                        )),
+                        stream,
+                    )),
+                }
+            });
+        Ok(Box::pin(stream))
+    }
+}

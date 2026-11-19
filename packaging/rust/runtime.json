@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "component": "updates",
+  "package_name": "enzimos-rust-updates",
+  "version": "0.2.0",
+  "architecture": "x86_64",
+  "profile": "rust-candidate",
+  "automatic_activation": false,
+  "installed_qualification": false,
+  "binaries": {
+    "enzimos-updates": "usr/lib/enzimos-native/enzimos-updates",
+    "enzimos-update-worker": "usr/lib/enzimos-native/enzimos-update-worker"
+  },
+  "dependencies": [
+    "glibc",
+    "gcc-libs",
+    "openssl",
+    "libarchive",
+    "zstd",
+    "systemd",
+    "pacman",
+    "gnupg",
+    "networkmanager",
+    "btrfs-progs",
+    "restic"
+  ]
+}

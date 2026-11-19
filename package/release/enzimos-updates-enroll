@@ -1,0 +1,35 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# First boot: install this release's update configuration and enroll its
+# package signer as a trusted local key of the package authority.
+# The material comes from the installed (verified) package, never a download.
+set -eu
+src=/usr/share/enzimos/updates
+home=/etc/pacman.d/gnupg
+[ -f /etc/enzimos/updates.json ] && exit 0
+fpr=$(tr -d ' \n' < "$src/release-signer.fingerprint")
+case $fpr in *[!0-9A-F]*|'') echo "enzimos-updates-enroll: invalid signer fingerprint" >&2; exit 1;; esac
+[ "${#fpr}" -eq 40 ] || { echo "enzimos-updates-enroll: invalid signer fingerprint" >&2; exit 1; }
+[ -f "$home/pubring.gpg" ] && [ ! -e "$home/pubring.kbx" ] || { echo "enzimos-updates-enroll: unexpected package authority" >&2; exit 1; }
+# Import in a private copy: GnuPG leaves backups and seeds behind, and the
+# authority holds exactly its reviewed files.
+work=$(mktemp -d /run/enzimos-updates-enroll.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+for name in pubring.gpg trustdb.gpg gpg.conf; do cp "$home/$name" "$work/$name"; done
+chmod 700 "$work"
+gpg() { /usr/bin/gpg --homedir "$work" --batch --no-tty --no-autostart --no-auto-key-retrieve "$@"; }
+gpg --import "$src/release-signer.asc" 2>/dev/null
+gpg --with-colons --fingerprint --list-keys "$fpr" | grep -q "^fpr:::::::::$fpr:" \
+	|| { echo "enzimos-updates-enroll: the release key does not match its fingerprint" >&2; exit 1; }
+printf '%s:5:\n' "$fpr" | gpg --import-ownertrust 2>/dev/null
+gpg --list-secret-keys | grep -q . && { echo "enzimos-updates-enroll: private material" >&2; exit 1; }
+for name in pubring.gpg trustdb.gpg; do
+	install -m 0600 -o root -g root "$work/$name" "$home/.$name.new"
+	mv -f "$home/.$name.new" "$home/$name"
+done
+install -d -m 0755 /etc/enzimos/updates
+install -m 0644 "$src/root.json" /etc/enzimos/updates/root.json
+# Written last: its presence marks the enrollment complete.
+install -m 0644 "$src/updates.json" /etc/enzimos/.updates.json.new
+mv -f /etc/enzimos/.updates.json.new /etc/enzimos/updates.json
+echo "enzimos-updates-enroll: enrolled release signer $fpr"
