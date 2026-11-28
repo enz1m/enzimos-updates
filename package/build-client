@@ -5,22 +5,34 @@ set -euo pipefail
 usage() {
     echo 'Usage: build-client RUST_RELEASE RELEASE_PUBLIC UPDATE_URL FRESH_OUTPUT' >&2
     echo '       build-client --rolling RUST_RELEASE PKGREL FRESH_OUTPUT' >&2
+    echo '       build-client --migration RUST_RELEASE PKGREL RELEASE_PUBLIC UPDATE_URL FRESH_OUTPUT' >&2
     exit 2
 }
 
-[[ $# == 4 ]] || usage
-if [[ $1 == --rolling ]]; then
+if [[ ${1:-} == --migration ]]; then
+    [[ $# == 6 ]] || usage
+    rust_release=$2
+    release=$3
+    [[ $release =~ ^[1-9][0-9]*$ ]] || usage
+    material=(--release-public "$4" --update-url "$5")
+    output=$6
+    bridge=1
+elif [[ ${1:-} == --rolling ]]; then
+    [[ $# == 4 ]] || usage
     rust_release=$2
     release=$3
     [[ $release =~ ^[1-9][0-9]*$ ]] || usage
     material=()
+    output=$4
 else
+    [[ $# == 4 ]] || usage
     rust_release=$1
     release=163
     material=(--release-public "$2" --update-url "$3")
+    output=$4
 fi
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
-out=$(realpath -m -- "$4")
+out=$(realpath -m -- "$output")
 mkdir -m 0700 -- "$out"
 python3 "$repo/prepare_package.py" --rust-release "$rust_release" \
     "${material[@]}" --output "$out/candidate"
@@ -28,10 +40,18 @@ mkdir "$out/recipe"
 cd "$out/recipe"
 cp "$repo/LICENSE" "$repo/package/native-policy.install" .
 cp -a "$out/candidate/root" policy
+if [[ ${bridge:-0} == 1 ]]; then
+    install -m0755 "$repo/package/release/enzimos-updates-migration" policy/usr/bin/enzimos-updates
+fi
 bsdtar -cf policy.tar policy
 policy=$(sha256sum policy.tar)
 license=$(sha256sum LICENSE)
 sed -e "s/@POLICY_SHA256@/${policy%% *}/" -e "s/@LICENSE_SHA256@/${license%% *}/" \
     -e "s/^pkgrel=1$/pkgrel=$release/" \
     "$repo/package/PKGBUILD.in" > PKGBUILD
+if [[ ${bridge:-0} == 1 ]]; then
+    sed -i -e "s/enzimos-rust-updates=0.2.0-6/enzimos-rust-updates>=0.2.0-2/" \
+           -e "s/>=0.1.0-166/>=0.1.0-161/g" PKGBUILD
+    printf "%s\n" "depends+=('enzimos-migration-bridge')" >>PKGBUILD
+fi
 BUILDDIR="$out/build" PKGDEST="$out" makepkg --nodeps --nosign --noconfirm

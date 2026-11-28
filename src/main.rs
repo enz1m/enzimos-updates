@@ -175,13 +175,16 @@ async fn run() -> Result<Value> {
                 .get("--config")
                 .map_or("/etc/enzimos/updates.json", String::as_str);
             let client = configured(Path::new(config), plugin)?;
-            let Some(client) = client else {
+            let migration = !plugin && config == "/etc/enzimos/updates.json"
+                && enzimos_policy::rolling_update::source()? == enzimos_policy::rolling_update::Source::Migration;
+            if client.is_none() || migration {
                 return match command {
                     "apply" => enzimos_updates::apply_runtime::run_policy(&mut emit_progress),
                     "check" | "refresh" | "status" => enzimos_updates::rolling_client::run(command),
                     _ => Err(Error("rolling command refused".into())),
                 };
-            };
+            }
+            let client = client.ok_or_else(|| Error("missing TUF enrollment".into()))?;
             if command == "status" {
                 match files::read_optional(
                     &client.state.join(format!("status-{}.json", client.channel)),

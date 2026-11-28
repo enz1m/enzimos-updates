@@ -11,9 +11,9 @@ name = "enzimos-update-worker"
 path = "src/worker_main.rs"
 
 [dependencies]
-enzimos-platform = { git = "https://github.com/enz1m/enzimos-packages.git", rev = "d83d6c1c7e3492d062daa523831a51fee8ab6c58" }
-enzimos-policy = { git = "https://github.com/enz1m/enzimos-packages.git", rev = "d83d6c1c7e3492d062daa523831a51fee8ab6c58" }
-enzimos-system-backend = { git = "https://github.com/enz1m/enzimos-packages.git", rev = "d83d6c1c7e3492d062daa523831a51fee8ab6c58", default-features = false, features = ["update-worker"] }
+enzimos-platform = { git = "https://github.com/enz1m/enzimos-packages.git", rev = "6877632a18300728213c427086b2108591771244" }
+enzimos-policy = { git = "https://github.com/enz1m/enzimos-packages.git", rev = "6877632a18300728213c427086b2108591771244" }
+enzimos-system-backend = { git = "https://github.com/enz1m/enzimos-packages.git", rev = "6877632a18300728213c427086b2108591771244", default-features = false, features = ["update-worker"] }
 libc = "0.2"
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }

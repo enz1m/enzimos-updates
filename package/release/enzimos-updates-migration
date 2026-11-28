@@ -1,0 +1,13 @@
+#!/usr/bin/sh
+# SPDX-License-Identifier: MIT
+set -eu
+if [ "$#" -eq 1 ] &&
+    [ "$(readlink /usr/lib/enzui/bin/enzui-settings)" = /usr/lib/enzimos-migration/enzui-settings ]; then
+    policy=/usr/lib/enzimos-migration/enzimos-policy
+    case "$1" in
+        status) exec "$policy" update rolling-status ;;
+        refresh|check) exec "$policy" update rolling-check ;;
+        apply) exec "$policy" update apply ;;
+    esac
+fi
+exec /usr/lib/enzimos-native/enzimos-updates "$@"
