@@ -93,7 +93,7 @@ def rust_candidate(release, output, material=None):
     enrollment = 'Requires=enzimos-updates-enroll.service\nAfter=enzimos-updates-enroll.service\n' if material else ''
     write('usr/lib/systemd/system/enzimos-update-refresh.service',f'''# SPDX-License-Identifier: MIT
 [Unit]
-Description=Check and admit verified enzimOS update delivery
+Description=Check for enzimOS system updates
 {enrollment}ConditionPathExists=/etc/enzimos/updates.json
 After=network-online.target time-sync.target
 Wants=network-online.target time-sync.target
@@ -109,7 +109,6 @@ LimitCORE=0
 LimitNOFILE=16384
 TimeoutStartSec=3h
 ''')
-    # The timer is enabled only by a release build's update material (below).
     write('usr/lib/systemd/system/enzimos-update-refresh.timer','''# SPDX-License-Identifier: MIT
 [Unit]
 Description=Periodically check enzimOS update delivery
@@ -121,16 +120,19 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 ''')
+    write('usr/share/enzimos/updates/rolling-supported','1\n')
+    timer = root/'usr/lib/systemd/system/timers.target.wants/enzimos-update-refresh.timer'
+    timer.parent.mkdir(parents=True,exist_ok=True)
+    timer.symlink_to('../enzimos-update-refresh.timer')
     if material:
         # A release build carries its public update material; first boot
         # installs the configuration and enrolls the signer, then refresh runs.
         for name,body in material.items():write('usr/share/enzimos/updates/'+name,body)
         write('usr/lib/enzimos/enzimos-updates-enroll',(base/'package/release/enzimos-updates-enroll').read_bytes(),0o755)
         write('usr/lib/systemd/system/enzimos-updates-enroll.service',ENROLL_UNIT)
-        for unit,target in (('enzimos-updates-enroll.service','multi-user.target.wants'),('enzimos-update-refresh.timer','timers.target.wants')):
-            link=root/'usr/lib/systemd/system'/target/unit
-            link.parent.mkdir(parents=True,exist_ok=True)
-            link.symlink_to('../'+unit)
+        link = root/'usr/lib/systemd/system/multi-user.target.wants/enzimos-updates-enroll.service'
+        link.parent.mkdir(parents=True,exist_ok=True)
+        link.symlink_to('../enzimos-updates-enroll.service')
     write('usr/lib/tmpfiles.d/enzimos-updates.conf','d /var/lib/enzimos-control/updates 0700 root root -\nd /var/lib/enzimos-update-cohort 0700 root root -\n')
     write('usr/share/licenses/enzimos-update-client/LICENSE',(base/'LICENSE').read_bytes())
     (output/'candidate.json').write_text(json.dumps({'schema':1,'source_heads':source_heads,'binaries':{name:artifacts[name] for name in binaries},'canonical_client':'usr/bin/enzimos-updates','automatic_activation':bool(material),'release_update_material':sorted(material) if material else [],'installed_qualification':False},indent=2)+'\n')

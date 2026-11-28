@@ -51,7 +51,7 @@ fn downloaded_status_binds_exact_channel_sequence_and_wire_digest() {
         ("cohort", json!("cohort-testing-1")),
         ("channel_sha256", json!("A".repeat(64))),
         ("downloaded", json!(false)),
-        ("packages", json!(769)),
+        ("packages", json!(enzimos_platform::update_limits::MAX_PACKAGES + 1)),
         ("expires", json!("never")),
     ] {
         let mut changed = status.clone();

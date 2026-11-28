@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc='Native verified enzimOS update delivery and guarded transactions'
 arch=('any')
 license=('MIT')
-depends=('enzimos-rust-updates=0.2.0-3' 'enzimos-native-policy' 'enzimos-system-backend' 'glibc' 'gcc-libs' 'openssl' 'libarchive' 'zstd' 'systemd' 'pacman' 'gnupg' 'networkmanager' 'btrfs-progs' 'restic')
+depends=('enzimos-rust-updates=0.2.0-5' 'enzimos-archive-keyring' 'enzimos-native-policy>=0.1.0-166' 'enzimos-system-backend>=0.1.0-166' 'glibc' 'gcc-libs' 'openssl' 'libarchive' 'zstd' 'systemd' 'pacman' 'gnupg' 'networkmanager' 'btrfs-progs' 'restic')
 source=('policy.tar' 'LICENSE')
 sha256sums=('@POLICY_SHA256@' '@LICENSE_SHA256@')
 install=native-policy.install

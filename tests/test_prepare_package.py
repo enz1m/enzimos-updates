@@ -43,11 +43,14 @@ class ReleaseMaterial(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def test_without_material_nothing_is_enabled(self):
+    def test_without_material_rolling_refresh_is_available_without_tuf_enrollment(self):
         self.assertEqual(prepare(self.work).returncode, 0)
         root = self.work / "out/root"
-        self.assertFalse((root / "usr/share/enzimos/updates").exists())
-        self.assertFalse((root / "usr/lib/systemd/system/timers.target.wants").exists())
+        self.assertEqual((root / "usr/share/enzimos/updates/rolling-supported").read_text(), "1\n")
+        self.assertFalse((root / "usr/share/enzimos/updates/updates.json").exists())
+        self.assertFalse((root / "usr/lib/systemd/system/multi-user.target.wants").exists())
+        timer = root / "usr/lib/systemd/system/timers.target.wants/enzimos-update-refresh.timer"
+        self.assertEqual(str(timer.readlink()), "../enzimos-update-refresh.timer")
 
     def test_candidate_manifest_binds_all_inputs_before_staging(self):
         manifest_path = self.work / "release/manifest.json"

@@ -39,7 +39,7 @@ fn text<'a>(v: &'a Value, name: &str) -> Result<&'a str> {
         .ok_or_else(|| Error("configuration text field".into()))
 }
 #[allow(unsafe_code, reason = "Linux syscall ABI (geteuid).")]
-fn configured(config: &Path, plugin: bool) -> Result<Client> {
+fn configured(config: &Path, plugin: bool) -> Result<Option<Client>> {
     let owner = unsafe { libc::geteuid() };
     if !plugin {
         require(owner == 0, "root authorization required")?;
@@ -53,10 +53,26 @@ fn configured(config: &Path, plugin: bool) -> Result<Client> {
         &files::read(config, 128 * 1024, Some(config_owner), true)?,
         128 * 1024,
     )?;
+    if !plugin && v.get("source").is_some() {
+        match v["source"].as_str() {
+            Some("rolling") => {
+                json::fields(&v, "schema source")?;
+                require(
+                    v["schema"] == 1 && config == Path::new("/etc/enzimos/updates.json"),
+                    "rolling uses the installed update configuration",
+                )?;
+                return Ok(None);
+            }
+            Some("tuf-cohort") => {}
+            _ => return Err(Error("unknown system update source".into())),
+        }
+    }
     json::fields(
         &v,
         if plugin {
             "schema root state metadata_url targets_url lab_http"
+        } else if v.get("source").is_some() {
+            "schema source root state metadata_url targets_url channel lab_http"
         } else {
             "schema root state metadata_url targets_url channel lab_http"
         },
@@ -83,6 +99,7 @@ fn configured(config: &Path, plugin: bool) -> Result<Client> {
         owner,
         Path::new("/etc/pacman.d/gnupg"),
     )
+    .map(Some)
 }
 use std::os::unix::fs::MetadataExt;
 async fn run() -> Result<Value> {
@@ -158,6 +175,13 @@ async fn run() -> Result<Value> {
                 .get("--config")
                 .map_or("/etc/enzimos/updates.json", String::as_str);
             let client = configured(Path::new(config), plugin)?;
+            let Some(client) = client else {
+                return match command {
+                    "apply" => enzimos_updates::apply_runtime::run_policy(&mut emit_progress),
+                    "check" | "refresh" | "status" => enzimos_updates::rolling_client::run(command),
+                    _ => Err(Error("rolling command refused".into())),
+                };
+            };
             if command == "status" {
                 match files::read_optional(
                     &client.state.join(format!("status-{}.json", client.channel)),
@@ -175,16 +199,7 @@ async fn run() -> Result<Value> {
             } else if command == "refresh" {
                 enzimos_updates::refresh_runtime::refresh(&client).await
             } else if command == "apply" {
-                enzimos_updates::apply_runtime::apply(&client, &mut |phase| {
-                    use std::io::Write;
-                    let mut bytes = json::canonical(phase)?;
-                    bytes.push(b'\n');
-                    let mut stdout = std::io::stdout().lock();
-                    stdout.write_all(&bytes)?;
-                    stdout.flush()?;
-                    Ok(())
-                })
-                .await
+                enzimos_updates::apply_runtime::apply(&client, &mut emit_progress).await
             } else if plugin {
                 plugin_catalog::refresh(
                     &client,
@@ -202,6 +217,16 @@ async fn run() -> Result<Value> {
         _ => Err(Error("unknown or unavailable command".into())),
     }
 }
+fn emit_progress(phase: &Value) -> Result<()> {
+    use std::io::Write;
+    let mut bytes = json::canonical(phase)?;
+    bytes.push(b'\n');
+    let mut stdout = std::io::stdout().lock();
+    stdout.write_all(&bytes)?;
+    stdout.flush()?;
+    Ok(())
+}
+
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 #[allow(unsafe_code, reason = "Linux syscall ABI (prctl, setrlimit).")]
 async fn main() {

@@ -50,8 +50,20 @@ impl Stream {
                     "native apply error bound",
                 )?;
                 self.failure = Some(message.into());
+            } else if document["status"] == "failed-no-change" {
+                json::fields(&document, "generation status message reboot_requested")?;
+                require(
+                    document["reboot_requested"] == false && (1..=2).contains(&self.phases),
+                    "native failed rolling apply state differs",
+                )?;
+                let message = document["message"]
+                    .as_str()
+                    .filter(|message| !message.is_empty() && message.len() <= 1024)
+                    .ok_or_else(|| Error("native rolling failure message differs".into()))?;
+                self.failure = Some(message.into());
             } else {
-                let noop = document["status"] == "up-to-date-no-new-generation";
+                let postponed = document["status"] == "postponed";
+                let noop = postponed || document["status"] == "up-to-date-no-new-generation";
                 json::fields(
                     &document,
                     if noop {
@@ -80,7 +92,7 @@ impl Stream {
                     "native apply terminal behavior differs",
                 )?;
                 self.terminal = Some(
-                    value!({"generation":generation,"status":if noop {"up-to-date"} else {"prepared-not-rebooted"},"reboot_requested":false}),
+                    value!({"generation":generation,"status":if postponed {"postponed"} else if noop {"up-to-date"} else {"prepared-not-rebooted"},"reboot_requested":false}),
                 );
             }
         }
@@ -104,6 +116,10 @@ pub async fn apply(
     progress: &mut dyn FnMut(&Value) -> Result<()>,
 ) -> Result<Value> {
     refresh_runtime::download_and_admit(client).await?;
+    run_policy(progress)
+}
+
+pub fn run_policy(progress: &mut dyn FnMut(&Value) -> Result<()>) -> Result<Value> {
     let parent = files::directory(Path::new("/usr/lib/enzimos-native"), Some(0))?;
     let image = files::open_relative(&parent, Path::new("enzimos-policy"))?;
     let mut stream = Stream::default();

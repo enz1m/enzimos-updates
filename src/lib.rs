@@ -13,6 +13,7 @@ pub mod publisher;
 mod refresh_clock;
 pub mod refresh_network;
 pub mod refresh_runtime;
+pub mod rolling_client;
 pub mod server;
 pub mod transport;
 pub mod worker_client;
