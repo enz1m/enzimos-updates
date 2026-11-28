@@ -1,0 +1,25 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+
+if [[ $# != 4 ]]; then
+    echo 'Usage: build-client RUST_RELEASE RELEASE_PUBLIC UPDATE_URL FRESH_OUTPUT' >&2
+    exit 2
+fi
+repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
+out=$(realpath -m -- "$4")
+mkdir -m 0700 -- "$out"
+python3 "$repo/prepare_package.py" --rust-release "$1" --release-public "$2" \
+    --update-url "$3" --output "$out/candidate"
+mkdir "$out/recipe"
+cd "$out/recipe"
+cp "$repo/LICENSE" "$repo/package/native-policy.install" .
+cp -a "$out/candidate/root" policy
+bsdtar -cf policy.tar policy
+policy=$(sha256sum policy.tar)
+license=$(sha256sum LICENSE)
+sed -e "s/@POLICY_SHA256@/${policy%% *}/" -e "s/@LICENSE_SHA256@/${license%% *}/" \
+    -e 's/^pkgrel=1$/pkgrel=161/' \
+    -e "s/'enzimos-rust-updates=0\.2\.0-1'/'enzimos-rust-updates>=0.2.0-2' 'enzimos-archive-keyring'/" \
+    "$repo/package/PKGBUILD.in" > PKGBUILD
+BUILDDIR="$out/build" PKGDEST="$out" makepkg --nodeps --nosign --noconfirm

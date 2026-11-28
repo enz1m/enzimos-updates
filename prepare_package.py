@@ -25,13 +25,15 @@ def release_material(public, url, lab_http):
     loopback=address.hostname in ('127.0.0.1','10.0.2.2','::1')
     if not (address.scheme=='https' or (address.scheme=='http' and lab_http and loopback)):raise ValueError('https update address required (or --lab-http on loopback or the QEMU host)')
     config={'schema':1,'root':'/etc/enzimos/updates/root.json','state':'/var/lib/enzimos-control/updates','metadata_url':base+'/metadata/','targets_url':base+'/targets/','channel':'main','lab_http':lab_http}
-    return {'root.json':root,'release-signer.asc':key.encode(),'release-signer.fingerprint':(fpr+'\n').encode(),'updates.json':(json.dumps(config,indent=2)+'\n').encode()}
+    return {'root.json':root,'release-signer.fingerprint':(fpr+'\n').encode(),'updates.json':(json.dumps(config,indent=2)+'\n').encode()}
 
 ENROLL_UNIT='''# SPDX-License-Identifier: MIT
 [Unit]
-Description=Enroll this release's update configuration and package signer
+Description=Enroll this release's verified update configuration
 ConditionPathExists=!/etc/enzimos/updates.json
 ConditionPathExists=/usr/share/enzimos/updates/updates.json
+Requires=enzimos-archive-enroll.service
+After=enzimos-archive-enroll.service
 Before=enzimos-update-refresh.service
 [Service]
 Type=oneshot
@@ -88,10 +90,11 @@ def rust_candidate(release, output, material=None):
         path.write_bytes(body if isinstance(body,bytes) else body.encode());path.chmod(mode)
     # The binaries ship in enzimos-rust-updates; this package adds the launcher and units.
     write('usr/bin/enzimos-updates','#!/bin/sh\nexec /usr/lib/enzimos-native/enzimos-updates "$@"\n',0o755)
-    write('usr/lib/systemd/system/enzimos-update-refresh.service','''# SPDX-License-Identifier: MIT
+    enrollment = 'Requires=enzimos-updates-enroll.service\nAfter=enzimos-updates-enroll.service\n' if material else ''
+    write('usr/lib/systemd/system/enzimos-update-refresh.service',f'''# SPDX-License-Identifier: MIT
 [Unit]
 Description=Check and admit verified enzimOS update delivery
-ConditionPathExists=/etc/enzimos/updates.json
+{enrollment}ConditionPathExists=/etc/enzimos/updates.json
 After=network-online.target time-sync.target
 Wants=network-online.target time-sync.target
 [Service]

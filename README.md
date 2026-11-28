@@ -55,8 +55,12 @@ python3 prepare_package.py --rust-release /path/to/release-build \
   --update-url https://updates.example.org
 ```
 
-The enrollment service installs the root under `/etc/enzimos/updates/`,
-enrolls the package signer and writes `/etc/enzimos/updates.json`. Packaging
+The `enzimos-archive-keyring` package enrolls the archive signer into the
+installed public-only Pacman authority. The enrollment service verifies the
+package signer fingerprint matches, installs the root under
+`/etc/enzimos/updates/` and writes `/etc/enzimos/updates.json`. Run
+`package/build-client RUST_RELEASE RELEASE_PUBLIC UPDATE_URL FRESH_OUTPUT`
+to produce the unsigned release package. Packaging
 without the last two options leaves update delivery unconfigured and the
 automatic refresh timer disabled.
 
