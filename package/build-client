@@ -2,15 +2,28 @@
 # SPDX-License-Identifier: MIT
 set -euo pipefail
 
-if [[ $# != 4 ]]; then
+usage() {
     echo 'Usage: build-client RUST_RELEASE RELEASE_PUBLIC UPDATE_URL FRESH_OUTPUT' >&2
+    echo '       build-client --rolling RUST_RELEASE PKGREL FRESH_OUTPUT' >&2
     exit 2
+}
+
+[[ $# == 4 ]] || usage
+if [[ $1 == --rolling ]]; then
+    rust_release=$2
+    release=$3
+    [[ $release =~ ^[1-9][0-9]*$ ]] || usage
+    material=()
+else
+    rust_release=$1
+    release=163
+    material=(--release-public "$2" --update-url "$3")
 fi
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 out=$(realpath -m -- "$4")
 mkdir -m 0700 -- "$out"
-python3 "$repo/prepare_package.py" --rust-release "$1" --release-public "$2" \
-    --update-url "$3" --output "$out/candidate"
+python3 "$repo/prepare_package.py" --rust-release "$rust_release" \
+    "${material[@]}" --output "$out/candidate"
 mkdir "$out/recipe"
 cd "$out/recipe"
 cp "$repo/LICENSE" "$repo/package/native-policy.install" .
@@ -19,6 +32,6 @@ bsdtar -cf policy.tar policy
 policy=$(sha256sum policy.tar)
 license=$(sha256sum LICENSE)
 sed -e "s/@POLICY_SHA256@/${policy%% *}/" -e "s/@LICENSE_SHA256@/${license%% *}/" \
-    -e 's/^pkgrel=1$/pkgrel=163/' \
+    -e "s/^pkgrel=1$/pkgrel=$release/" \
     "$repo/package/PKGBUILD.in" > PKGBUILD
 BUILDDIR="$out/build" PKGDEST="$out" makepkg --nodeps --nosign --noconfirm
