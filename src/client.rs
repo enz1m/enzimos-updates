@@ -358,7 +358,12 @@ impl Client {
             Ok(_) => {}
         }
         files::directory(&path, Some(self.owner))?;
-        if protected_read(&path.join("channel.json"), self.owner, channel::MAX_JSON)? != body {
+        if protected_read(
+            &path.join("channel.json"),
+            self.owner,
+            channel::MAX_CHANNEL_JSON,
+        )? != body
+        {
             return Ok(false);
         }
         if download {
@@ -383,8 +388,8 @@ impl Client {
     ) -> Result<Value> {
         check()?;
         let target = format!("channels/{}.json", self.channel);
-        let body = target_bytes(repo, &target, channel::MAX_JSON as u64).await?;
-        let cohort = json::decode(&body, channel::MAX_JSON)?;
+        let body = target_bytes(repo, &target, channel::MAX_CHANNEL_JSON as u64).await?;
+        let cohort = json::decode(&body, channel::MAX_CHANNEL_JSON)?;
         channel::validate(&cohort, &self.channel, Utc::now())?;
         let digest = json::sha256(&body);
         let previous = self.state.join(format!("status-{}.json", self.channel));
@@ -445,6 +450,10 @@ impl Client {
                 db["bytes"].as_u64().unwrap(),
                 Some(db["sha256"].as_str().unwrap()),
             )?);
+            require(
+                targets.iter().map(|target| target.length).sum::<u64>() <= channel::MAX_TOTAL,
+                "cohort total byte bound",
+            )?;
             prune_partial(&partial, &targets)?;
             // Cache copies need space too; only same-length partials are likely reused.
             let needed = targets
@@ -507,12 +516,13 @@ impl Client {
                 Some(self.owner),
                 false,
             )?;
-            files::atomic(
+            files::atomic_bounded(
                 &stage.path().join("channel.json"),
                 &body,
                 0o600,
                 Some(self.owner),
                 false,
+                channel::MAX_CHANNEL_JSON,
             )?;
             let final_path = self.state.join(&name);
             if final_path.exists() {
@@ -521,7 +531,7 @@ impl Client {
                     protected_read(
                         &final_path.join("channel.json"),
                         self.owner,
-                        channel::MAX_JSON,
+                        channel::MAX_CHANNEL_JSON,
                     )? == body,
                     "previous cohort's authenticated channel bytes changed",
                 )?;
@@ -648,7 +658,7 @@ fn prune_partial(partial: &Path, targets: &[Target]) -> Result<()> {
         .collect::<std::collections::BTreeSet<_>>();
     for (count, entry) in std::fs::read_dir(partial)?.enumerate() {
         require(
-            count < 2 * channel::MAX_PACKAGES + 8,
+            count < channel::MAX_COHORT_FILES + 7,
             "partial download bound",
         )?;
         let entry = entry?;

@@ -34,7 +34,7 @@ impl Source {
         for name in ["channel.json", "admission.json"] {
             let file = files::open_relative(&directory, Path::new(name))?;
             let before = files::identity(&file.metadata()?);
-            let bytes = files::read_file(&file, crate::channel::MAX_JSON, Some(owner), true)?;
+            let bytes = files::read_file(&file, metadata_limit(name), Some(owner), true)?;
             require(
                 file.metadata()?.mode() & 0o7777 == 0o600
                     && mount_identity::id(file.as_fd(), true)?
@@ -65,12 +65,12 @@ impl Source {
             .iter()
             .find(|(n, _, _)| *n == name)
             .ok_or_else(|| Error("cohort metadata outside fixed registry".into()))?;
-        let bytes = files::read_file(&file.1, crate::channel::MAX_JSON, Some(owner), true)?;
+        let bytes = files::read_file(&file.1, metadata_limit(name), Some(owner), true)?;
         require(
             files::identity(&file.1.metadata()?) == file.2,
             "cohort metadata changed during decode",
         )?;
-        json::decode(&bytes, crate::channel::MAX_JSON)
+        json::decode(&bytes, metadata_limit(name))
     }
     pub(crate) fn recheck(&self, owner: u32, packages: &File) -> Result<()> {
         require(
@@ -113,5 +113,13 @@ impl Source {
             )?;
         }
         Ok(())
+    }
+}
+
+fn metadata_limit(name: &str) -> usize {
+    if name == "channel.json" {
+        crate::channel::MAX_CHANNEL_JSON
+    } else {
+        crate::channel::MAX_JSON
     }
 }

@@ -106,6 +106,7 @@ IOSchedulingPriority=7
 UMask=0077
 # Admission checks the original system mount namespace and control volume.
 LimitCORE=0
+LimitNOFILE=16384
 TimeoutStartSec=3h
 ''')
     # The timer is enabled only by a release build's update material (below).

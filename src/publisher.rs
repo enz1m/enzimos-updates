@@ -410,11 +410,11 @@ fn superseded_targets(
             &repo
                 .join("targets/channels")
                 .join(format!("{sha}.{other}.json")),
-            channel::MAX_JSON,
+            channel::MAX_CHANNEL_JSON,
             Some(current_owner()),
             true,
         )?;
-        let cohort = json::decode(&body, channel::MAX_JSON)?;
+        let cohort = json::decode(&body, channel::MAX_CHANNEL_JSON)?;
         for row in cohort["packages"].as_array().into_iter().flatten() {
             for key in ["target", "signature"] {
                 if let Some(target) = row[key].as_str() {
@@ -471,6 +471,7 @@ pub async fn publish(
         }
     }
     let mut rows = Vec::new();
+    let mut cohort_bytes = 0;
     let mut paths = std::fs::read_dir(packages)?
         .map(|p| p.map(|p| p.path()))
         .collect::<std::io::Result<Vec<_>>>()?;
@@ -522,7 +523,13 @@ pub async fn publish(
             std::fs::symlink_metadata(&signature)?.len() <= 65536,
             "signature size bound",
         )?;
-        add_target(repo, &mut editor, &format!("{target}.sig"), &signature).await?;
+        let (signature_bytes, _) =
+            add_target(repo, &mut editor, &format!("{target}.sig"), &signature).await?;
+        cohort_bytes += bytes + signature_bytes;
+        require(
+            cohort_bytes <= channel::MAX_TOTAL,
+            "cohort total byte bound",
+        )?;
         rows.push(value!({"name":inspected["name"],"version":inspected["version"],"file":name,"target":target,"signature":format!("{target}.sig"),"bytes":bytes,"sha256":sha}));
     }
     let dbinfo = tough::schema::Target::from_path(database)
@@ -538,6 +545,10 @@ pub async fn publish(
     let dbtarget = format!("databases/{dbsha}/verified.db");
     let (dbbytes, actual) = add_target(repo, &mut editor, &dbtarget, database).await?;
     require(actual == dbsha, "database changed during publishing")?;
+    require(
+        cohort_bytes + dbbytes <= channel::MAX_TOTAL,
+        "cohort total byte bound",
+    )?;
     let expiry =
         (Utc::now() + Duration::days(days)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let cohort = value!({"schema":1,"channel":channel_name,"architecture":"x86_64","sequence":version,"expires":expiry,"packages":rows,"database":{"target":dbtarget,"bytes":dbbytes,"sha256":dbsha}});
@@ -553,12 +564,13 @@ pub async fn publish(
         .prefix(".publisher-channel-")
         .tempdir_in(repo)?;
     let body = json::canonical(&cohort)?;
-    files::atomic(
+    files::atomic_bounded(
         &temp.path().join("channel.json"),
         &body,
         0o600,
         Some(current_owner()),
         false,
+        channel::MAX_CHANNEL_JSON,
     )?;
     add_target(
         repo,

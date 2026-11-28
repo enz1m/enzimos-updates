@@ -235,11 +235,11 @@ fn retire_completed(path: &Path, owner: u32, mount: u64) -> Result<()> {
     let channel_body = json::decode(
         &files::read(
             &path.join("channel.json"),
-            channel::MAX_JSON,
+            channel::MAX_CHANNEL_JSON,
             Some(owner),
             true,
         )?,
-        channel::MAX_JSON,
+        channel::MAX_CHANNEL_JSON,
     )?;
     let kind = channel_body["channel"]
         .as_str()
@@ -273,7 +273,7 @@ fn retire_completed(path: &Path, owner: u32, mount: u64) -> Result<()> {
         .as_object()
         .ok_or_else(|| Error("cache admission files".into()))?;
     require(
-        rows.len() <= 2 * channel::MAX_PACKAGES + 1,
+        rows.len() <= channel::MAX_COHORT_FILES,
         "cache admission count",
     )?;
     let mut expected = std::collections::BTreeSet::from(["verified.db".to_owned()]);
@@ -309,7 +309,7 @@ fn retire_completed(path: &Path, owner: u32, mount: u64) -> Result<()> {
         "cache retirement crossed a mount",
     )?;
     let actual = std::fs::read_dir(&packages)?
-        .take(2 * channel::MAX_PACKAGES + 2)
+        .take(channel::MAX_COHORT_FILES + 1)
         .map(|r| r.map(|r| r.file_name()))
         .collect::<std::io::Result<std::collections::BTreeSet<_>>>()?;
     require(

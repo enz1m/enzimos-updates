@@ -50,7 +50,7 @@ impl Members {
             mount_identity::id(directory.as_fd(), true)? == self.mount,
             "original cohort member directory remounted",
         )?;
-        let actual = files::directory_names(directory, 2 * crate::channel::MAX_PACKAGES + 2)?
+        let actual = files::directory_names(directory, crate::channel::MAX_COHORT_FILES)?
             .into_iter()
             .collect::<BTreeSet<_>>();
         require(

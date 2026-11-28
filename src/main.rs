@@ -211,8 +211,8 @@ async fn main() {
             rlim_max: 0,
         };
         let descriptors = libc::rlimit {
-            rlim_cur: 4096,
-            rlim_max: 4096,
+            rlim_cur: enzimos_platform::update_limits::COHORT_NOFILE,
+            rlim_max: enzimos_platform::update_limits::COHORT_NOFILE,
         };
         require(
             unsafe { libc::setrlimit(libc::RLIMIT_CORE, &core) } == 0

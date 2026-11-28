@@ -19,7 +19,7 @@ bsdtar -cf policy.tar policy
 policy=$(sha256sum policy.tar)
 license=$(sha256sum LICENSE)
 sed -e "s/@POLICY_SHA256@/${policy%% *}/" -e "s/@LICENSE_SHA256@/${license%% *}/" \
-    -e 's/^pkgrel=1$/pkgrel=161/' \
-    -e "s/'enzimos-rust-updates=0\.2\.0-1'/'enzimos-rust-updates>=0.2.0-2' 'enzimos-archive-keyring'/" \
+    -e 's/^pkgrel=1$/pkgrel=162/' \
+    -e "s/'enzimos-rust-updates=0\.2\.0-3'/& 'enzimos-archive-keyring'/" \
     "$repo/package/PKGBUILD.in" > PKGBUILD
 BUILDDIR="$out/build" PKGDEST="$out" makepkg --nodeps --nosign --noconfirm

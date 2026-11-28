@@ -86,7 +86,7 @@ impl VerifiedCohort {
         )?;
         let packages = private(&source.join("packages"), owner)?;
         let actual = std::fs::read_dir(source.join("packages"))?
-            .take(2 * channel::MAX_PACKAGES + 2)
+            .take(channel::MAX_COHORT_FILES + 1)
             .map(|e| e.map(|e| e.file_name()))
             .collect::<std::io::Result<BTreeSet<_>>>()?;
         require(
