@@ -6,6 +6,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::{Duration, Utc};
 use enzimos_platform::{Error, Result, files, json, require};
 use serde_json::{Value, json as value};
+use sha2::Digest;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::num::NonZeroU64;
@@ -376,6 +377,39 @@ pub async fn add_target(
         .map_err(|_| Error("target registration failed".into()))?;
     Ok((copied, sha))
 }
+fn previous_channel(
+    repo: &Path,
+    signed: &Signed<Targets>,
+    channel_name: &str,
+) -> Result<Option<Value>> {
+    let filename = format!("{channel_name}.json");
+    let name = TargetName::new(format!("channels/{filename}"))
+        .map_err(|_| Error("invalid previous channel target name".into()))?;
+    let Some(target) = signed.signed.targets.get(&name) else {
+        return Ok(None);
+    };
+    let sha = target.hashes.sha256.as_ref();
+    let prefix = sha.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let body = files::read(
+        &repo
+            .join("targets/channels")
+            .join(format!("{prefix}.{filename}")),
+        channel::MAX_CHANNEL_JSON,
+        Some(current_owner()),
+        true,
+    )?;
+    require(
+        body.len() as u64 == target.length && sha2::Sha256::digest(&body)[..] == *sha,
+        "previous channel differs from signed target",
+    )?;
+    let cohort = json::decode(&body, channel::MAX_CHANNEL_JSON)?;
+    require(
+        cohort["channel"] == channel_name,
+        "previous channel identity differs",
+    )?;
+    Ok(Some(cohort))
+}
+
 /// Previous targets this publish of `channel_name` no longer needs: everything
 /// except the other channel's file with its packages, signatures and database,
 /// and the plugin catalog with its plugins. This channel's current set is
@@ -391,30 +425,8 @@ fn superseded_targets(
         "main"
     };
     let mut keep = std::collections::BTreeSet::new();
-    let other_name = format!("channels/{other}.json");
-    if let Some((name, target)) = previous
-        .signed
-        .targets
-        .iter()
-        .find(|(name, _)| name.raw() == other_name)
-    {
-        keep.insert(name.raw().to_owned());
-        let sha = target
-            .hashes
-            .sha256
-            .as_ref()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>();
-        let body = files::read(
-            &repo
-                .join("targets/channels")
-                .join(format!("{sha}.{other}.json")),
-            channel::MAX_CHANNEL_JSON,
-            Some(current_owner()),
-            true,
-        )?;
-        let cohort = json::decode(&body, channel::MAX_CHANNEL_JSON)?;
+    if let Some(cohort) = previous_channel(repo, previous, other)? {
+        keep.insert(format!("channels/{other}.json"));
         for row in cohort["packages"].as_array().into_iter().flatten() {
             for key in ["target", "signature"] {
                 if let Some(target) = row[key].as_str() {
@@ -454,10 +466,18 @@ pub async fn publish(
     let mut editor = RepositoryEditor::new(repo.join("metadata/root.json"))
         .await
         .map_err(|_| Error("publisher root unavailable".into()))?;
+    let mut sequence = 1;
     if repo.join("metadata/targets.json").exists() {
         let previous: Signed<Targets> = document(&repo.join("metadata/targets.json"))?;
         root.verify_role(&previous)
             .map_err(|_| Error("invalid previous targets signatures".into()))?;
+        if let Some(cohort) = previous_channel(repo, &previous, channel_name)? {
+            sequence = cohort["sequence"]
+                .as_u64()
+                .filter(|old| *old > 0)
+                .and_then(|old| old.checked_add(1))
+                .ok_or_else(|| Error("invalid previous channel sequence".into()))?;
+        }
         let stale = superseded_targets(repo, &previous, channel_name)?;
         editor
             .targets(previous)
@@ -551,7 +571,7 @@ pub async fn publish(
     )?;
     let expiry =
         (Utc::now() + Duration::days(days)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let cohort = value!({"schema":1,"channel":channel_name,"architecture":"x86_64","sequence":version,"expires":expiry,"packages":rows,"database":{"target":dbtarget,"bytes":dbbytes,"sha256":dbsha}});
+    let cohort = value!({"schema":1,"channel":channel_name,"architecture":"x86_64","sequence":sequence,"expires":expiry,"packages":rows,"database":{"target":dbtarget,"bytes":dbbytes,"sha256":dbsha}});
     channel::validate(&cohort, channel_name, Utc::now())?;
     package::verify_database(
         &repo
@@ -590,7 +610,7 @@ pub async fn publish(
     )
     .await?;
     Ok(
-        value!({"status":"channel-published","channel":channel_name,"sequence":version,"packages":rows.len(),"expires":expiry}),
+        value!({"status":"channel-published","channel":channel_name,"sequence":sequence,"packages":rows.len(),"expires":expiry}),
     )
 }
 pub async fn commit_editor(

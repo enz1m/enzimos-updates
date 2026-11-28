@@ -307,9 +307,17 @@ async fn signed_packages_cache_current_authority_and_independent_admission_copy(
     }
     // Publish new sequence over identical artifacts, then remove the network
     // artifact bytes. Only a current metadata hash match can satisfy this refresh.
-    publisher::publish(&repo, &keys, &packages, &db, "main", 7)
+    for _ in 0..2 {
+        publisher::renew_timestamp(&repo, &keys).await.unwrap();
+    }
+    let publication = publisher::publish(&repo, &keys, &packages, &db, "main", 7)
         .await
         .unwrap();
+    assert_eq!(publication["sequence"], 2);
+    let timestamp: Value =
+        serde_json::from_slice(&std::fs::read(repo.join("metadata/timestamp.json")).unwrap())
+            .unwrap();
+    assert_eq!(timestamp["signed"]["version"], 4);
     for directory in [
         repo.join("targets/packages"),
         repo.join("targets/databases"),
