@@ -211,7 +211,6 @@ impl Runner {
                 if libc::fcntl(hook_fd, libc::F_SETFD, 0) != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
-                // Attach the already detached original trees only in this child.
                 for (index, (clone, target)) in [(module_fd, &modules), (boot_fd, &boot)]
                     .into_iter()
                     .enumerate()

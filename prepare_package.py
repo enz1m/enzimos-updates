@@ -125,8 +125,7 @@ WantedBy=timers.target
     timer.parent.mkdir(parents=True,exist_ok=True)
     timer.symlink_to('../enzimos-update-refresh.timer')
     if material:
-        # A release build carries its public update material; first boot
-        # installs the configuration and enrolls the signer, then refresh runs.
+        # First boot enrolls the packaged public trust material before refresh.
         for name,body in material.items():write('usr/share/enzimos/updates/'+name,body)
         write('usr/lib/enzimos/enzimos-updates-enroll',(base/'package/release/enzimos-updates-enroll').read_bytes(),0o755)
         write('usr/lib/systemd/system/enzimos-updates-enroll.service',ENROLL_UNIT)

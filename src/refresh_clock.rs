@@ -18,8 +18,7 @@ pub(crate) fn synchronized() -> Result<bool> {
         image.metadata()?.uid() == 0 && image.metadata()?.mode() & 0o022 == 0,
         "chrony observer protection",
     )?;
-    // One observation, no clock writes. The selected chronyd uses the distro's
-    // NTS-only configuration; absent/unsynchronized daemons fail closed.
+    // The selected chronyd uses NTS. Refuse an absent or unsynchronized daemon.
     let result = process::run_pinned(
         path.to_str().unwrap(),
         &image,

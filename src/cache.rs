@@ -164,8 +164,7 @@ fn cohorts(state: &Path, channel: &str) -> Result<Vec<(u64, PathBuf)>> {
     cohorts.sort_by_key(|r| std::cmp::Reverse(r.0));
     Ok(cohorts)
 }
-/// The previous cohort stays until admission of the current one completes: until
-/// then the admission receipt, and so the apply worker, still name it.
+/// Keep both cohorts while the worker may still use the previous admission receipt.
 pub fn retain_two(state: &Path, channel: &str, current: &str, owner: u32) -> Result<()> {
     cohort_name(current, channel)?;
     let held = files::directory(state, Some(owner))?;
@@ -184,7 +183,7 @@ pub fn retain_two(state: &Path, channel: &str, current: &str, owner: u32) -> Res
     held.sync_all()?;
     Ok(())
 }
-/// Once a cohort is admitted nothing reads older cached cohorts.
+/// Remove older cached cohorts after the current admission is published.
 pub fn retire_before(state: &Path, channel: &str, admitted: &str, owner: u32) -> Result<()> {
     let sequence = cohort_name(admitted, channel)?;
     let held = files::directory(state, Some(owner))?;

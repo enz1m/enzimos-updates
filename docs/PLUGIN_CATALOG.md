@@ -1,14 +1,13 @@
 # Signed plugin catalog
 
-The unprivileged catalog client discovers and downloads the shell's existing
+The unprivileged catalog client discovers and downloads the shell's
 format 1 JSON packages. It never installs, executes, enables or grants a plugin.
 There is no default production catalog, bootstrap root or background refresh.
 OS update admission remains a separate root-authorized operation.
 
 ## Publisher
 
-Use a separate repository and private signing directory for plugins. With the
-same development PYTHONPATH used in the README:
+Use a separate repository and private signing directory for plugins.
 
 ```sh
 enzimos-updates init --repository ./plugin-public --keys ./plugin-keys
@@ -50,16 +49,9 @@ state enrollment. Metadata has expiry and rollback protection. Catalogs contain
 at most 32 entries and 128KiB. Downloads retain at most two versions per ID and
 64 indexed packages; transfer and local filesystem enumeration are bounded.
 
-The frontend must recheck the downloaded bytes against the returned digest,
-call its existing `Package::parse`, then present the native permission review.
-Updates must bind the expected previous package, preserve the disabled state
+Recheck the downloaded bytes against the returned digest, parse them with
+`Package::parse` and present the native permission review. Updates must
+bind the expected previous package, preserve the disabled state
 and never silently add permissions. A download response is not installation
 approval. Cache ownership protects against other accounts; protecting against
 hostile processes with the same UID also requires the app sandbox.
-
-## Qualification
-
-Real local HTTP/TUF tests cover discovery, exact downloads, root rotation,
-threshold signatures, expiry, rollback, tampering, origin binding, cache bounds,
-ambiguous JSON and signed traversal attempts. Native Settings adoption and
-installed guest acceptance remain separate integration checks.

@@ -296,9 +296,7 @@ pub fn admit<F: FnMut() -> Result<()>>(
         if prior["phase"] == "complete" {
             Some(prior)
         } else {
-            // An interrupted admission is not replayed: this fresh, independently
-            // verified admission replaces the destination and the configuration
-            // whole, so whichever side of the exchange the crash left is fine.
+            // A fresh verified admission replaces both outputs regardless of where interruption occurred.
             None
         }
     } else {
@@ -322,8 +320,7 @@ pub fn admit<F: FnMut() -> Result<()>>(
         retire_cached(client, name);
         return Ok(unchanged(status));
     }
-    // Staging and retained previous cohorts (up to 4 GiB each) from earlier or
-    // interrupted admissions are never needed again; this lock owns their names.
+    // The admission lock owns abandoned staging and replaced cohort directories.
     sweep_staging(destination.parent().unwrap())?;
     let mut bytes = 0u64;
     for row in source.admission["files"].as_object().unwrap().values() {
@@ -445,7 +442,6 @@ fn unchanged(status: &Value) -> Value {
     result
 }
 fn retire_cached(client: &Client, name: &str) {
-    // Admission already completed; a cohort kept for review must not undo that.
     if let Err(e) = cache::retire_before(&client.state, &client.channel, name, 0) {
         eprintln!("enzimos-updates: older cached cohort retained: {e}");
     }

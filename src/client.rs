@@ -73,8 +73,7 @@ fn persist_metadata(source: &Path, destination: &Path, owner: u32, time: bool) -
             5 * 1024 * 1024,
         )?;
     }
-    // tough deletes timestamp/snapshot (and targets) when their keys rotate;
-    // mirror that, or an old fast-forwarded file comes back on the next run.
+    // Discard role metadata along with rotated keys to block stale fast-forwarded files.
     for name in ["timestamp.json", "snapshot.json", "targets.json"] {
         if !source.join(name).exists() && std::fs::symlink_metadata(destination.join(name)).is_ok()
         {
@@ -83,8 +82,7 @@ fn persist_metadata(source: &Path, destination: &Path, owner: u32, time: bool) -
     }
     Ok(())
 }
-/// Remove staging left by an interrupted refresh or download (SIGKILL, power
-/// loss): they are only ever created under the state lock, which we hold.
+// The state lock owns staging directories left by interrupted operations.
 fn sweep_interrupted(state: &Path, owner: u32) -> Result<()> {
     use std::os::unix::fs::MetadataExt;
     for entry in std::fs::read_dir(state)? {
@@ -267,8 +265,7 @@ impl Client {
             let body = protected_read(&path, self.owner, 5 * 1024 * 1024)?;
             let v = json::decode(&body, 5 * 1024 * 1024)?;
             if name == "latest_known_time.json" && self.time_ahead(&v) {
-                // A clock that was once ahead and is now NTP-corrected would otherwise
-                // fail every refresh; metadata versions still refuse rollback.
+                // Clock correction must not block future refreshes. Metadata versions still prevent rollback.
                 eprintln!("enzimos-updates: dropping future TUF latest known time {v}");
                 continue;
             }
@@ -580,7 +577,6 @@ impl Client {
                 true,
             )?;
             crate::cache::retain_two(&self.state, &self.channel, &name, self.owner)?;
-            // Every kept target moved into the published cohort.
             std::fs::remove_dir(&partial)?;
         }
         files::atomic(&previous, &encode(&status)?, 0o600, Some(self.owner), true)?;
@@ -736,7 +732,6 @@ async fn fetch_partial(
         require(count == target.length, "target length mismatch")?;
         file.sync_all()?;
     }
-    // Tough has verified the complete stream (or the cache matched the current hash).
     std::fs::rename(&incoming, partial.join(&target.file))?;
     Ok(())
 }

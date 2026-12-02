@@ -120,7 +120,6 @@ async fn signed_delivery_rotation_rollback_cache_and_confinement() {
     for invalid in ["../clock", "/etc/shadow", "clock/other"] {
         assert!(plugins::refresh(&c, Some(invalid)).await.is_err());
     }
-    // TUF target bytes are rejected after tampering, even if catalog metadata remains signed.
     for e in std::fs::read_dir(repo.join("targets/plugins/clock")).unwrap() {
         std::fs::write(e.unwrap().path(), b"{}").unwrap();
     }

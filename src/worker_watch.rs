@@ -78,8 +78,7 @@ impl Watch {
                         return;
                     }
                     if !matches!(result, Ok(false)) {
-                        // No destructor guesses about mounts or replay. The durable attempt
-                        // remains incomplete while PID1 stops every process in this unit.
+                        // PID 1 stops the unit. The durable incomplete record prevents replay.
                         unsafe {
                             libc::_exit(2);
                         }

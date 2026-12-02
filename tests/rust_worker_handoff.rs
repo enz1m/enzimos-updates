@@ -68,7 +68,6 @@ fn handoff_frame_refuses_nonroot_or_mismatched_kernel_senders_and_unknown_fields
 #[allow(unsafe_code, reason = "Linux syscall ABI (geteuid).")]
 fn privileged_handoff_refusal_drops_every_supplied_descriptor_without_trusting_claimed_root_credentials()
  {
-    // This fixture is deliberately unprivileged; it never enters a host Root adapter.
     if unsafe { libc::geteuid() } == 0 {
         return;
     }

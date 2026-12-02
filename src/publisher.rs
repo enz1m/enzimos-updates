@@ -33,8 +33,7 @@ impl KeySource for PrivateKey {
         &self,
     ) -> std::result::Result<Box<dyn Sign>, Box<dyn std::error::Error + Send + Sync + 'static>>
     {
-        // Tough accepts Ed25519 PKCS#8 DER; the on-disk format remains PEM for
-        // compatibility with the existing Python publisher and offline tooling.
+        // Store PEM for offline tooling and decode to PKCS#8 DER for Tough.
         let text = std::str::from_utf8(&self.0)?;
         let body = text
             .strip_prefix("-----BEGIN PRIVATE KEY-----\n")
@@ -410,10 +409,7 @@ fn previous_channel(
     Ok(Some(cohort))
 }
 
-/// Previous targets this publish of `channel_name` no longer needs: everything
-/// except the other channel's file with its packages, signatures and database,
-/// and the plugin catalog with its plugins. This channel's current set is
-/// added again by the publish itself.
+// Preserve the other channel's artifacts and the plugin catalog across publication.
 fn superseded_targets(
     repo: &Path,
     previous: &Signed<Targets>,
@@ -482,8 +478,7 @@ pub async fn publish(
         editor
             .targets(previous)
             .map_err(|_| Error("invalid previous targets".into()))?;
-        // Signed targets only list what the channels and plugins still use; the
-        // list (and every client's 5 MiB cap) no longer grows with each publish.
+        // Retain only referenced signed targets to stay within the client's 5 MiB cap.
         for name in stale {
             editor
                 .remove_target(&name)
@@ -517,8 +512,6 @@ pub async fn publish(
             ),
             "package filename does not match its inspected identity",
         )?;
-        // Register using the actual inspected archive's SHA256, then bind channel
-        // identity to that same immutable published target.
         let target_info = tough::schema::Target::from_path(&archive)
             .await
             .map_err(|_| Error("package inspection failed".into()))?;

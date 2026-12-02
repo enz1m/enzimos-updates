@@ -305,8 +305,7 @@ async fn signed_packages_cache_current_authority_and_independent_admission_copy(
             .ino()
         );
     }
-    // Publish new sequence over identical artifacts, then remove the network
-    // artifact bytes. Only a current metadata hash match can satisfy this refresh.
+    // With the network copy absent, refresh requires a cache match to the new signed hash.
     for _ in 0..2 {
         publisher::renew_timestamp(&repo, &keys).await.unwrap();
     }
@@ -481,8 +480,7 @@ async fn verified_partial_targets_survive_failed_attempts_and_mismatches_are_ref
     );
     assert!(!partial.join(format!("{}.sig", names[0])).exists());
 
-    // Same length, wrong bytes, and no network copy: the attempt must fail and
-    // must not keep the mismatched file, while verified earlier targets stay.
+    // A matching length alone cannot admit cached bytes when the network copy is absent.
     unserve(&d.repo.join("targets"), &format!(".{}", names[1]));
     private_file(&partial.join(&names[1]), &vec![0u8; second.len()]);
     assert!(d.client.refresh(true).await.is_err());
@@ -492,8 +490,6 @@ async fn verified_partial_targets_survive_failed_attempts_and_mismatches_are_ref
         std::fs::read(&d.archives[0]).unwrap()
     );
     assert!(partial.join(format!("{}.sig", names[0])).exists());
-    // The next attempt reuses the kept target without the network and accepts
-    // locally supplied bytes only because they match the current signed hash.
     unserve(&d.repo.join("targets"), &format!(".{}", names[0]));
     private_file(&partial.join(&names[1]), &second);
     private_file(&partial.join("stale-1-1-x86_64.pkg.tar.zst"), b"old cohort");
