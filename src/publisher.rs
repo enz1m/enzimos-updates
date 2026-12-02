@@ -606,6 +606,100 @@ pub async fn publish(
         value!({"status":"channel-published","channel":channel_name,"sequence":sequence,"packages":rows.len(),"expires":expiry}),
     )
 }
+/// Publish the live release manifest alongside existing repository targets.
+///
+/// # Errors
+///
+/// Refuses invalid manifests, stale release sequences or insufficient signing authority.
+pub async fn publish_live(
+    repo: &Path,
+    keys: &Path,
+    channel_name: &str,
+    path: &Path,
+) -> Result<Value> {
+    use crate::live_epoch::{LIMIT, epoch_unchanged_or_advances, validate_manifest};
+    separate(repo, keys)?;
+    require(
+        matches!(channel_name, "main" | "testing"),
+        "unsupported live channel",
+    )?;
+    let _lock = files::Lock::acquire(&repo.join(".publish.lock"), current_owner())?;
+    rotation_guard(repo)?;
+    let root = root(repo)?;
+    let version = version(repo, &root)?;
+    let body = files::read(path, LIMIT, Some(current_owner()), true)?;
+    let manifest = json::decode(&body, LIMIT)?;
+    validate_manifest(&manifest)?;
+    let expiry = manifest["expires_at"]
+        .as_i64()
+        .and_then(|n| jiff::Timestamp::from_second(n).ok())
+        .ok_or_else(|| Error("invalid live release expiry".into()))?;
+    require(
+        expiry > jiff::Timestamp::now() && expiry <= time(30),
+        "live release expiry outside publication window",
+    )?;
+    let mut editor = RepositoryEditor::new(repo.join("metadata/root.json"))
+        .await
+        .map_err(|_| Error("publisher root unavailable".into()))?;
+    let name = format!("live/{channel_name}.json");
+    let digest = json::sha256(&json::canonical(&manifest)?);
+    if repo.join("metadata/targets.json").exists() {
+        let previous: Signed<Targets> = document(&repo.join("metadata/targets.json"))?;
+        root.verify_role(&previous)
+            .map_err(|_| Error("invalid previous targets signatures".into()))?;
+        let target_name =
+            TargetName::new(name.as_str()).map_err(|_| Error("invalid live target name".into()))?;
+        if let Some(target) = previous.signed.targets.get(&target_name) {
+            let old_sha = target
+                .hashes
+                .sha256
+                .as_ref()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>();
+            let old = files::read(
+                &repo
+                    .join("targets/live")
+                    .join(format!("{old_sha}.{channel_name}.json")),
+                LIMIT,
+                Some(current_owner()),
+                true,
+            )?;
+            require(
+                old.len() as u64 == target.length && json::sha256(&old) == old_sha,
+                "previous live manifest differs from signed target",
+            )?;
+            let old = json::decode(&old, LIMIT)?;
+            validate_manifest(&old)?;
+            epoch_unchanged_or_advances(
+                &value!({"sequence":old["sequence"],"manifest_sha256":json::sha256(&json::canonical(&old)?)}),
+                &value!({"sequence":manifest["sequence"],"manifest_sha256":digest}),
+            )?;
+        }
+        editor
+            .targets(previous)
+            .map_err(|_| Error("invalid previous targets".into()))?;
+    }
+    let stage = tempfile::Builder::new()
+        .prefix(".live-release-")
+        .tempdir_in(repo)?;
+    let input = stage.path().join("manifest.json");
+    files::atomic_bounded(
+        &input,
+        &json::canonical(&manifest)?,
+        0o600,
+        Some(current_owner()),
+        false,
+        LIMIT,
+    )?;
+    add_target(repo, &mut editor, &name, &input).await?;
+    commit_editor(repo, keys, editor, version, expiry).await?;
+    Ok(
+        value!({"status":"live-release-published","channel":channel_name,"sequence":manifest["sequence"],
+        "manifest_sha256":digest}),
+    )
+}
+
 pub async fn commit_editor(
     repo: &Path,
     keys: &Path,

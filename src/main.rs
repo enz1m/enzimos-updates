@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 use enzimos_platform::{Error, Result, files, json, require};
-use enzimos_updates::{client::Client, plugin_catalog, publisher, server};
+use enzimos_updates::{client::Client, live_epoch, plugin_catalog, publisher, server};
 use serde_json::{Value, json as value};
 use std::{
     collections::BTreeMap,
@@ -112,9 +112,26 @@ async fn run() -> Result<Value> {
         "--help" | "help" => {
             require(args.len() == 1, "unexpected help options")?;
             println!(
-                "enzimos-updates init|publish|plugin-publish|rotate-root|renew-timestamp|serve|check|refresh|apply|status|plugin-check|plugin-download"
+                "enzimos-updates init|publish|plugin-publish|rotate-root|renew-timestamp|serve|check|refresh|apply|status|plugin-check|plugin-download|live-epoch-publish|live-epoch-refresh"
             );
             Ok(Value::Null)
+        }
+        "live-epoch-publish" => {
+            let v = options(
+                &args[1..],
+                &["--repository", "--keys", "--channel", "--manifest"],
+            )?;
+            publisher::publish_live(
+                &path(&v, "--repository")?,
+                &path(&v, "--keys")?,
+                option(&v, "--channel")?,
+                &path(&v, "--manifest")?,
+            )
+            .await
+        }
+        "live-epoch-refresh" => {
+            require(args.len() == 1, "unexpected live refresh options")?;
+            live_epoch::refresh().await
         }
         "init" | "publish" | "rotate-root" | "renew-timestamp" | "plugin-publish" => {
             let allowed = match command {
@@ -175,8 +192,10 @@ async fn run() -> Result<Value> {
                 .get("--config")
                 .map_or("/etc/enzimos/updates.json", String::as_str);
             let client = configured(Path::new(config), plugin)?;
-            let migration = !plugin && config == "/etc/enzimos/updates.json"
-                && enzimos_policy::rolling_update::source()? == enzimos_policy::rolling_update::Source::Migration;
+            let migration = !plugin
+                && config == "/etc/enzimos/updates.json"
+                && enzimos_policy::rolling_update::source()?
+                    == enzimos_policy::rolling_update::Source::Migration;
             if client.is_none() || migration {
                 return match command {
                     "apply" => enzimos_updates::apply_runtime::run_policy(&mut emit_progress),

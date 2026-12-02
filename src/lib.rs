@@ -23,3 +23,6 @@ pub mod worker_preflight;
 pub mod worker_runner;
 pub mod worker_supervisor;
 pub mod worker_watch;
+
+/// Managed Pacman release epoch publication and authenticated refresh.
+pub mod live_epoch;
