@@ -12,7 +12,7 @@ sha256sums=('@RUNTIME_SHA256@' '@LICENSE_SHA256@')
 package() {
   local glibc
   glibc=$(pacman -Q glibc)
-  depends+=("glibc=${glibc#* }")
+  depends+=("glibc>=${glibc#* }")
   cp -r --preserve=mode,timestamps --no-preserve=ownership "$srcdir/runtime/." "$pkgdir/"
   install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
