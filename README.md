@@ -69,6 +69,13 @@ data. Automatic refresh waits for a connected network that NetworkManager
 reports as unmetered. `enzimos-updates apply` hands the verified packages to the
 update worker. A reboot is a separate action.
 
+Administrators can route HTTPS update checks and downloads through a proxy by
+putting one HTTP or HTTPS proxy URL in the root-owned file
+`/etc/enzimos-update-proxy.conf` with mode 0644. For example, use
+`http://proxy.example:3128`. Remove the file for direct connections. Invalid
+settings stop refresh. The verifier retains TLS checks and origin restrictions,
+and accepts no user credentials or desktop PAC scripts.
+
 Plugin catalogs use their own trust root. See the
 [plugin catalog guide](docs/PLUGIN_CATALOG.md).
 

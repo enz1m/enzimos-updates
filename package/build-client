@@ -50,7 +50,7 @@ sed -e "s/@POLICY_SHA256@/${policy%% *}/" -e "s/@LICENSE_SHA256@/${license%% *}/
     -e "s/^pkgrel=1$/pkgrel=$release/" \
     "$repo/package/PKGBUILD.in" > PKGBUILD
 if [[ ${bridge:-0} == 1 ]]; then
-    sed -i -e "s/enzimos-rust-updates=0.2.0-6/enzimos-rust-updates>=0.2.0-2/" \
+    sed -i -e "s/enzimos-rust-updates=0.2.0-9/enzimos-rust-updates>=0.2.0-2/" \
            -e "s/>=0.1.0-166/>=0.1.0-161/g" PKGBUILD
     printf "%s\n" "depends+=('enzimos-migration-bridge')" >>PKGBUILD
 fi

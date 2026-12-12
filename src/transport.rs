@@ -93,6 +93,26 @@ pub fn origin(raw: &str, lab: bool) -> Result<Origin> {
             .ok_or_else(|| Error("invalid update URL port".into()))?,
     })
 }
+// Only a machine administrator may route the privileged verifier. Never
+// import session variables or evaluate a desktop PAC script in this process.
+fn update_proxy(config: &[u8]) -> Result<reqwest::Proxy> {
+    let invalid = || Error("invalid system update proxy".into());
+    let text = std::str::from_utf8(config).map_err(|_| invalid())?.trim();
+    let url = Url::parse(text).map_err(|_| invalid())?;
+    require(
+        matches!(url.scheme(), "http" | "https")
+            && url.host().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.path() == "/"
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && !text.chars().any(char::is_whitespace),
+        "invalid system update proxy",
+    )?;
+    reqwest::Proxy::https(url).map_err(|_| invalid())
+}
+
 #[derive(Clone, Debug)]
 pub struct Fetcher {
     client: reqwest::Client,
@@ -108,8 +128,18 @@ impl Fetcher {
             .iter()
             .map(|u| origin(u, lab))
             .collect::<Result<BTreeSet<_>>>()?;
-        let client = reqwest::Client::builder()
-            .no_proxy()
+        let mut builder = reqwest::Client::builder().no_proxy();
+        if !lab
+            && let Some(config) = enzimos_platform::files::read_optional(
+                std::path::Path::new("/etc/enzimos-update-proxy.conf"),
+                1024,
+                Some(0),
+                true,
+            )?
+        {
+            builder = builder.proxy(update_proxy(&config)?);
+        }
+        let client = builder
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(20))
             .read_timeout(Duration::from_secs(20))
@@ -244,5 +274,59 @@ impl Transport for Fetcher {
                 }
             });
         Ok(Box::pin(stream))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn update_proxy_requires_a_plain_endpoint() {
+        assert!(update_proxy(b"http://proxy.example:3128\n").is_ok());
+        assert!(update_proxy(b"https://[::1]:8080").is_ok());
+        for value in [
+            "",
+            "file:///config",
+            "http://name:password@proxy.example",
+            "https://proxy.example/policy.pac",
+            "http://proxy.example?a=b",
+        ] {
+            assert!(update_proxy(value.as_bytes()).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn https_uses_connect_and_refuses_a_failed_tunnel() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = format!("http://{}", listener.local_addr().unwrap());
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .proxy(update_proxy(config.as_bytes()).unwrap())
+            .build()
+            .unwrap();
+        let server = async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut line = String::new();
+            tokio::io::BufReader::new(&mut socket)
+                .read_line(&mut line)
+                .await
+                .unwrap();
+            assert_eq!(line, "CONNECT updates.example:443 HTTP/1.1\r\n");
+            socket
+                .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+                .await
+                .unwrap();
+        };
+        let request = client
+            .get("https://updates.example/metadata/root.json")
+            .send();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let (_, response) = tokio::join!(server, request);
+            assert!(response.is_err());
+        })
+        .await
+        .unwrap();
     }
 }
