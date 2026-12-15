@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "component": "updates",
-  "package_name": "enzimos-rust-updates",
+  "package_name": "enzimos-updates-runtime",
   "version": "0.2.0",
   "architecture": "x86_64",
   "profile": "rust-candidate",

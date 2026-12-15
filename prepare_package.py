@@ -88,7 +88,7 @@ def rust_candidate(release, output, material=None):
     def write(name,body,mode=0o644):
         path=root/name;path.parent.mkdir(parents=True,exist_ok=True)
         path.write_bytes(body if isinstance(body,bytes) else body.encode());path.chmod(mode)
-    # The binaries ship in enzimos-rust-updates; this package adds the launcher and units.
+    # The binaries ship in enzimos-updates-runtime; this package adds the launcher and units.
     write('usr/bin/enzimos-updates','#!/bin/sh\nexec /usr/lib/enzimos-native/enzimos-updates "$@"\n',0o755)
     enrollment = 'Requires=enzimos-updates-enroll.service\nAfter=enzimos-updates-enroll.service\n' if material else ''
     write('usr/lib/systemd/system/enzimos-update-refresh.service',f'''# SPDX-License-Identifier: MIT
@@ -133,7 +133,7 @@ WantedBy=timers.target
         link.parent.mkdir(parents=True,exist_ok=True)
         link.symlink_to('../enzimos-updates-enroll.service')
     write('usr/lib/tmpfiles.d/enzimos-updates.conf','d /var/lib/enzimos-control/updates 0700 root root -\nd /var/lib/enzimos-update-cohort 0700 root root -\n')
-    write('usr/share/licenses/enzimos-update-client/LICENSE',(base/'LICENSE').read_bytes())
+    write('usr/share/licenses/enzimos-updates/LICENSE',(base/'LICENSE').read_bytes())
     (output/'candidate.json').write_text(json.dumps({'schema':1,'source_heads':source_heads,'binaries':{name:artifacts[name] for name in binaries},'canonical_client':'usr/bin/enzimos-updates','automatic_activation':bool(material),'release_update_material':sorted(material) if material else [],'installed_qualification':False},indent=2)+'\n')
 
 parser=argparse.ArgumentParser(description=__doc__)

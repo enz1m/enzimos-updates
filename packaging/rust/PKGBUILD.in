@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Prebuilt Rust binaries only; no install hook or service activation.
-pkgname=enzimos-rust-updates
+pkgname=enzimos-updates-runtime
 pkgver=0.2.0
-pkgrel=9
+pkgrel=10
 pkgdesc='enzimOS native runtime binaries'
 arch=('x86_64')
 license=('MIT')
+replaces=('enzimos-rust-updates')
+conflicts=('enzimos-rust-updates')
 depends=('glibc' 'gcc-libs' 'openssl' 'libarchive' 'zstd' 'systemd' 'pacman' 'gnupg' 'networkmanager' 'btrfs-progs' 'restic' 'libgcc_s.so')
 source=('runtime.tar' 'LICENSE')
 sha256sums=('@RUNTIME_SHA256@' '@LICENSE_SHA256@')
