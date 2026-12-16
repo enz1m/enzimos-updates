@@ -55,7 +55,7 @@ python3 prepare_package.py --rust-release /path/to/release-build \
   --update-url https://updates.example.org
 ```
 
-The `enzimos-archive-keyring` package enrolls the archive signer into the
+The `enzimos-keyring` package enrolls the archive signer into the
 installed public-only Pacman authority. The enrollment service verifies the
 package signer fingerprint matches, installs the root under
 `/etc/enzimos/updates/` and writes `/etc/enzimos/updates.json`. Run
