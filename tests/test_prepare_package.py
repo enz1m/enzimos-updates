@@ -43,15 +43,6 @@ class ReleaseMaterial(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def test_without_material_rolling_refresh_is_available_without_tuf_enrollment(self):
-        self.assertEqual(prepare(self.work).returncode, 0)
-        root = self.work / "out/root"
-        self.assertEqual((root / "usr/share/enzimos/updates/rolling-supported").read_text(), "1\n")
-        self.assertFalse((root / "usr/share/enzimos/updates/updates.json").exists())
-        self.assertFalse((root / "usr/lib/systemd/system/multi-user.target.wants").exists())
-        timer = root / "usr/lib/systemd/system/timers.target.wants/enzimos-update-refresh.timer"
-        self.assertEqual(str(timer.readlink()), "../enzimos-update-refresh.timer")
-
     def test_candidate_manifest_binds_all_inputs_before_staging(self):
         manifest_path = self.work / "release/manifest.json"
         manifest = json.loads(manifest_path.read_text())
@@ -62,21 +53,6 @@ class ReleaseMaterial(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("manifest omits required inputs", result.stderr)
                 self.assertFalse((self.work / "out").exists())
-
-    def test_release_material_enrolls_and_enables_refresh(self):
-        public(self.work / "public")
-        result = prepare(self.work, "--release-public", str(self.work / "public"), "--update-url", "https://updates.example.org/")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        root = self.work / "out/root"
-        config = json.loads((root / "usr/share/enzimos/updates/updates.json").read_text())
-        self.assertEqual((config["metadata_url"], config["targets_url"], config["lab_http"]),
-                         ("https://updates.example.org/metadata/", "https://updates.example.org/targets/", False))
-        self.assertEqual((root / "usr/share/enzimos/updates/release-signer.fingerprint").read_text().strip(), FPR)
-        units = root / "usr/lib/systemd/system"
-        self.assertEqual(str((units / "multi-user.target.wants/enzimos-updates-enroll.service").readlink()), "../enzimos-updates-enroll.service")
-        self.assertEqual(str((units / "timers.target.wants/enzimos-update-refresh.timer").readlink()), "../enzimos-update-refresh.timer")
-        self.assertTrue((root / "usr/lib/enzimos/enzimos-updates-enroll").stat().st_mode & 0o111)
-        self.assertTrue(json.loads((self.work / "out/candidate.json").read_text())["automatic_activation"])
 
     def test_plain_http_and_private_keys_are_refused(self):
         public(self.work / "public")

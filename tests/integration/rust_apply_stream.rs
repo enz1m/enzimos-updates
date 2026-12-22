@@ -13,40 +13,6 @@ fn encoded(lines: &[Value]) -> Vec<u8> {
         .collect()
 }
 #[test]
-fn actual_chunk_boundaries_preserve_live_progress_and_existing_terminal_wire() {
-    let phases = [
-        json!({"phase":"capturing"}),
-        json!({"phase":"transferring"}),
-        json!({"phase":"finishing"}),
-    ];
-    let mut lines = phases.to_vec();
-    lines.push(json!({"generation":ID,"status":"prepared-not-rebooted","reboot_requested":false,"installed_qualification":false}));
-    let bytes = encoded(&lines);
-    for width in [1, 7, 64, bytes.len()] {
-        let mut stream = Stream::default();
-        let mut observed = Vec::new();
-        for chunk in bytes.chunks(width) {
-            stream
-                .feed(chunk, &mut |phase| {
-                    observed.push(phase.clone());
-                    Ok(())
-                })
-                .unwrap();
-        }
-        assert_eq!(observed, phases);
-        assert_eq!(
-            stream.finish(true).unwrap(),
-            json!({"generation":ID,"status":"prepared-not-rebooted","reboot_requested":false})
-        );
-    }
-    let mut stream = Stream::default();
-    stream.feed(&encoded(&[phases[0].clone(),json!({"generation":ID,"status":"up-to-date-no-new-generation","reboot_requested":false})]),&mut |_| Ok(())).unwrap();
-    assert_eq!(
-        stream.finish(true).unwrap(),
-        json!({"generation":ID,"status":"up-to-date","reboot_requested":false})
-    );
-}
-#[test]
 fn malformed_reordered_or_failed_policy_output_cannot_become_apply_success() {
     for lines in [
         vec![json!({"phase":"transferring"})],

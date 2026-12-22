@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 use enzimos_platform::{files, json};
 use enzimos_updates::cache::{self, Cache};
-use std::{os::unix::fs::PermissionsExt, path::Path};
+use std::os::unix::fs::PermissionsExt;
 #[test]
 #[allow(unsafe_code, reason = "Linux syscall ABI (geteuid).")]
 fn cache_uses_current_hash_and_refuses_path_link_and_private_mode_changes() {

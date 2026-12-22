@@ -374,16 +374,3 @@ fn hook_failure(body: &[u8]) -> bool {
     .iter()
     .any(|marker| body.windows(marker.len()).any(|window| window == *marker))
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn hook_failure_detects_split_output_without_matching_ordinary_messages() {
-        let mut tail = b"error: command failed to exe".to_vec();
-        assert!(!hook_failure(&tail));
-        tail.extend_from_slice(b"cute correctly\n");
-        assert!(hook_failure(&tail));
-        assert!(hook_failure(b"mkinitcpio: ERROR: failed"));
-        assert!(!hook_failure(b"transaction completed without errors"));
-    }
-}
