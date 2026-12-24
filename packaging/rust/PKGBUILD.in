@@ -2,7 +2,7 @@
 # Prebuilt Rust binaries only; no install hook or service activation.
 pkgname=enzimos-updates-runtime
 pkgver=0.2.0
-pkgrel=11
+pkgrel=12
 pkgdesc='enzimOS native runtime binaries'
 arch=('x86_64')
 license=('MIT')
